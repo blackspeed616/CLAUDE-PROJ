@@ -1,0 +1,38 @@
+name: render-video
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ekstrak proyek (jika di-upload sebagai zip)
+        run: |
+          if [ -f kita-dimanipulasi-kucing-remotion3d.zip ]; then unzip -q kita-dimanipulasi-kucing-remotion3d.zip; fi
+          ls kucing3d
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Pasang dependensi dan Chrome
+        run: |
+          cd kucing3d
+          npm install --no-audit --no-fund
+          sudo apt-get update
+          sudo apt-get install -y libnss3 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 libasound2t64 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 libgbm1 libcups2 libpango-1.0-0 libcairo2
+          npx remotion browser ensure
+      - name: Render
+        run: |
+          cd kucing3d
+          npx remotion render Video out/video.mp4 --codec=h264 --gl=swangle --concurrency=100% --timeout=180000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kita-dimanipulasi-kucing-mp4
+          path: kucing3d/out/video.mp4
+      - name: Publikasikan sebagai Release (unduh langsung, tanpa zip)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: video-${{ github.run_number }}
+          name: Kita Dimanipulasi Kucing (render ${{ github.run_number }})
+          files: kucing3d/out/video.mp4
