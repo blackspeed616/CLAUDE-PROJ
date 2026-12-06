@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -36,40 +36,34 @@ jobs:
         with:
           version: '7.1'
 
-      - name: Download Lemo-Opuscar
+      - name: Download Lemo-Opuscar Library
         run: |
-          curl -fsSL \
-            https://raw.githubusercontent.com/lemomo-ai/lemo-opuscar/main/plugin/skills/lemo-opuscar/scripts/setup.sh \
-            -o /tmp/lemo-setup.sh
-
-          sh /tmp/lemo-setup.sh
+          curl -fsSL https://raw.githubusercontent.com/lemomo-ai/lemo-opuscar/main/plugin/skills/lemo-opuscar/scripts/setup.sh -o /tmp/setup.sh
+          sh /tmp/setup.sh
           echo "LIB=$HOME/lemo-opuscar" >> "$GITHUB_ENV"
 
-      - name: Install Lemo core dependencies
+      - name: Install Library Dependencies
         run: |
           sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" deps
-
           node "$LIB/node_modules/playwright-core/cli.js" install-deps chromium
 
-      - name: Prepare film project
+      - name: Prepare Film Project
         run: |
           test -f lemo-film.zip
 
-          mkdir -p "$LIB/films/film-project"
-          rm -rf "$LIB/films/film-project"/*
-          unzip -q lemo-film.zip -d "$LIB/films/film-project"
-
           PROJECT="$LIB/films/film-project"
+          rm -rf "$PROJECT"
+          mkdir -p "$PROJECT"
+          unzip -q lemo-film.zip -d "$PROJECT"
 
           test -f "$PROJECT/TREATMENT.md"
           test -f "$PROJECT/build.sh"
           test -f "$PROJECT/STYLE_SLUG"
 
-          STYLE=$(cat "$PROJECT/STYLE_SLUG" | tr -d '[:space:]')
-
+          STYLE=$(tr -d '[:space:]' < "$PROJECT/STYLE_SLUG")
           sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" demo "$STYLE"
 
-          DEPS=$(cat "$PROJECT/LEMO_DEPS" 2>/dev/null | tr -d '[:space:]' || true)
+          DEPS=$(tr -d '[:space:]' < "$PROJECT/LEMO_DEPS" 2>/dev/null || true)
 
           case "$DEPS" in
             ""|core) ;;
@@ -78,27 +72,42 @@ jobs:
             voice,music|music,voice)
               sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" deps voice music ;;
             *)
-              echo "Invalid LEMO_DEPS: $DEPS"
+              echo "LEMO_DEPS tidak valid: $DEPS"
               exit 1
               ;;
           esac
 
-      - name: Render film
+      - name: Render Film
         run: |
-          cd "$LIB/films/film-project"
+          PROJECT="$LIB/films/film-project"
+          cd "$PROJECT"
           chmod +x build.sh
-          sh ./build.sh
+          LIB="$LIB" LEMO_ANGLE="$LEMO_ANGLE" sh ./build.sh
 
-          test -s out/final.mp4
+          COUNT=$(find "$PROJECT" -maxdepth 1 -type f -name '*.mp4' | wc -l)
+          test "$COUNT" -eq 1 || {
+            echo "Harus ada tepat satu file MP4 di folder utama proyek."
+            exit 1
+          }
 
-      - name: Prepare release
+      - name: Prepare Output
         run: |
-          mkdir -p out
-          cp "$LIB/films/film-project/out/final.mp4" out/lemo-opuscar.mp4
+          PROJECT="$LIB/films/film-project"
+          mkdir -p release
 
-      - name: Publish MP4
+          cp "$PROJECT"/*.mp4 release/video.mp4
+
+          for FILE in poster.jpg TREATMENT.md CREDITS; do
+            if [ -f "$PROJECT/$FILE" ]; then
+              cp "$PROJECT/$FILE" release/
+            fi
+          done
+
+          find "$PROJECT" -maxdepth 1 -type f -name '*.srt' -exec cp {} release/ \;
+
+      - name: Publish Video
         uses: softprops/action-gh-release@v2
         with:
           tag_name: lemo-${{ github.run_number }}-${{ github.run_attempt }}
           name: Lemo-Opuscar Video ${{ github.run_number }}
-          files: out/lemo-opuscar.mp4
+          files: release/*
