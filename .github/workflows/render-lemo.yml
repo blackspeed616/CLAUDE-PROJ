@@ -97,9 +97,12 @@ jobs:
 
           STYLE=$(tr -d '[:space:]' < "$PROJECT/STYLE_SLUG")
 
-          test -f "$LIB/styles/$STYLE/STYLE.md"
-
-          sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" demo "$STYLE"
+          if [ "$STYLE" = "custom-3d-stylized" ]; then
+  test -f "$LIB/node_modules/three/build/three.module.js"
+else
+  test -f "$LIB/styles/$STYLE/STYLE.md"
+  sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" demo "$STYLE"
+fi
 
           DEPS=""
           if [ -f "$PROJECT/LEMO_DEPS" ]; then
