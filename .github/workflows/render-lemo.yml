@@ -1,3 +1,4 @@
+
 name: render-lemo-opuscar
 
 on:
@@ -18,7 +19,8 @@ jobs:
       LEMO_ANGLE: swiftshader
 
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout
+        uses: actions/checkout@v7
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -31,11 +33,11 @@ jobs:
           python-version: '3.12'
 
       - name: Install FFmpeg
-  run: |
-    sudo apt-get update
-    sudo apt-get install -y ffmpeg
-    ffmpeg -version
-    ffprobe -version
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
 
       - name: Download Lemo-Opuscar Library
         shell: bash
@@ -123,7 +125,6 @@ jobs:
           fi
 
           test -s "${VIDEOS[0]}"
-
           ffprobe -v error "${VIDEOS[0]}"
 
       - name: Prepare Output
