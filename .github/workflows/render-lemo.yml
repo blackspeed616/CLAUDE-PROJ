@@ -32,10 +32,30 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install FFmpeg
+      - name: Install FFmpeg 9.1 Static
+        shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y xz-utils
+
+          URL="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz"
+
+          mkdir -p /tmp/ffmpeg-static
+          curl -fL "$URL" -o /tmp/ffmpeg.tar.xz
+
+          tar -xJf /tmp/ffmpeg.tar.xz \
+            -C /tmp/ffmpeg-static \
+            --strip-components=1
+
+          FFMPEG_BIN=$(find /tmp/ffmpeg-static -type f -name ffmpeg -print -quit)
+          FFPROBE_BIN=$(find /tmp/ffmpeg-static -type f -name ffprobe -print -quit)
+
+          test -n "$FFMPEG_BIN"
+          test -n "$FFPROBE_BIN"
+
+          sudo install -m 755 "$FFMPEG_BIN" /usr/local/bin/ffmpeg
+          sudo install -m 755 "$FFPROBE_BIN" /usr/local/bin/ffprobe
+
           ffmpeg -version
           ffprobe -version
 
