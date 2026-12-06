@@ -1,0 +1,104 @@
+
+name: render-lemo-opuscar
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'lemo-film.zip'
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    env:
+      LEMO_ANGLE: swiftshader
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup FFmpeg 7
+        uses: AnimMouse/setup-ffmpeg@v1
+        with:
+          version: '7.1'
+
+      - name: Download Lemo-Opuscar
+        run: |
+          curl -fsSL \
+            https://raw.githubusercontent.com/lemomo-ai/lemo-opuscar/main/plugin/skills/lemo-opuscar/scripts/setup.sh \
+            -o /tmp/lemo-setup.sh
+
+          sh /tmp/lemo-setup.sh
+          echo "LIB=$HOME/lemo-opuscar" >> "$GITHUB_ENV"
+
+      - name: Install Lemo core dependencies
+        run: |
+          sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" deps
+
+          node "$LIB/node_modules/playwright-core/cli.js" install-deps chromium
+
+      - name: Prepare film project
+        run: |
+          test -f lemo-film.zip
+
+          mkdir -p "$LIB/films/film-project"
+          rm -rf "$LIB/films/film-project"/*
+          unzip -q lemo-film.zip -d "$LIB/films/film-project"
+
+          PROJECT="$LIB/films/film-project"
+
+          test -f "$PROJECT/TREATMENT.md"
+          test -f "$PROJECT/build.sh"
+          test -f "$PROJECT/STYLE_SLUG"
+
+          STYLE=$(cat "$PROJECT/STYLE_SLUG" | tr -d '[:space:]')
+
+          sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" demo "$STYLE"
+
+          DEPS=$(cat "$PROJECT/LEMO_DEPS" 2>/dev/null | tr -d '[:space:]' || true)
+
+          case "$DEPS" in
+            ""|core) ;;
+            voice) sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" deps voice ;;
+            music) sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" deps music ;;
+            voice,music|music,voice)
+              sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" deps voice music ;;
+            *)
+              echo "Invalid LEMO_DEPS: $DEPS"
+              exit 1
+              ;;
+          esac
+
+      - name: Render film
+        run: |
+          cd "$LIB/films/film-project"
+          chmod +x build.sh
+          sh ./build.sh
+
+          test -s out/final.mp4
+
+      - name: Prepare release
+        run: |
+          mkdir -p out
+          cp "$LIB/films/film-project/out/final.mp4" out/lemo-opuscar.mp4
+
+      - name: Publish MP4
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: lemo-${{ github.run_number }}-${{ github.run_attempt }}
+          name: Lemo-Opuscar Video ${{ github.run_number }}
+          files: out/lemo-opuscar.mp4
