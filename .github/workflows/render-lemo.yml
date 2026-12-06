@@ -30,10 +30,12 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Setup FFmpeg
-        uses: AnimMouse/setup-ffmpeg@v1
-        with:
-          version: '7.1'
+      - name: Install FFmpeg
+  run: |
+    sudo apt-get update
+    sudo apt-get install -y ffmpeg
+    ffmpeg -version
+    ffprobe -version
 
       - name: Download Lemo-Opuscar Library
         shell: bash
