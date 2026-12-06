@@ -31,33 +31,31 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-
-      - name: Install FFmpeg 9.1 Static
+          
+      - name: Install FFmpeg 7 Static
         shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y xz-utils
 
-          URL="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz"
+          curl -fL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz \
+            -o /tmp/ffmpeg.tar.xz
 
-          mkdir -p /tmp/ffmpeg-static
-          curl -fL "$URL" -o /tmp/ffmpeg.tar.xz
-
+          mkdir -p /tmp/ffmpeg
           tar -xJf /tmp/ffmpeg.tar.xz \
-            -C /tmp/ffmpeg-static \
-            --strip-components=1
+            -C /tmp/ffmpeg --strip-components=1
 
-          FFMPEG_BIN=$(find /tmp/ffmpeg-static -type f -name ffmpeg -print -quit)
-          FFPROBE_BIN=$(find /tmp/ffmpeg-static -type f -name ffprobe -print -quit)
+          sudo install -m 755 /tmp/ffmpeg/ffmpeg /usr/local/bin/ffmpeg
+          sudo install -m 755 /tmp/ffmpeg/ffprobe /usr/local/bin/ffprobe
 
-          test -n "$FFMPEG_BIN"
-          test -n "$FFPROBE_BIN"
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
 
-          sudo install -m 755 "$FFMPEG_BIN" /usr/local/bin/ffmpeg
-          sudo install -m 755 "$FFPROBE_BIN" /usr/local/bin/ffprobe
-
+          hash -r
+          which ffmpeg
           ffmpeg -version
           ffprobe -version
+
+          ffmpeg -version | grep -Eq 'version n?([7-9]|[1-9][0-9]+)\.'
 
       - name: Download Lemo-Opuscar Library
         shell: bash
