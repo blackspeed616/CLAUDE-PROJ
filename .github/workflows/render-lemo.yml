@@ -113,7 +113,7 @@ jobs:
           cd "$PROJECT"
           chmod +x build.sh
 
-          LIB="$LIB" LEMO_ANGLE="$LEMO_ANGLE" sh ./build.sh
+          LIB="$LIB" LEMO_ANGLE="$LEMO_ANGLE" bash ./build.sh
 
           mapfile -t VIDEOS < <(
             find "$PROJECT" -maxdepth 1 -type f -name '*.mp4'
