@@ -1,4 +1,3 @@
-
 name: render-lemo-opuscar
 
 on:
@@ -9,6 +8,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: render-lemo-opuscar
+  cancel-in-progress: false
 
 jobs:
   render:
@@ -31,30 +34,30 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-          
-      - name: Install FFmpeg 7 Static
+
+      - name: Install FFmpeg 7+ Static
         shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y xz-utils
 
-          curl -fL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz \
+          curl -fL \
+            https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz \
             -o /tmp/ffmpeg.tar.xz
 
           mkdir -p /tmp/ffmpeg
-          tar -xJf /tmp/ffmpeg.tar.xz \
-            -C /tmp/ffmpeg --strip-components=1
+          tar -xJf /tmp/ffmpeg.tar.xz -C /tmp/ffmpeg --strip-components=1
 
           sudo install -m 755 /tmp/ffmpeg/ffmpeg /usr/local/bin/ffmpeg
           sudo install -m 755 /tmp/ffmpeg/ffprobe /usr/local/bin/ffprobe
 
           echo "/usr/local/bin" >> "$GITHUB_PATH"
-
+          export PATH="/usr/local/bin:$PATH"
           hash -r
+
           which ffmpeg
           ffmpeg -version
           ffprobe -version
-
           ffmpeg -version | grep -Eq 'version n?([7-9]|[1-9][0-9]+)\.'
 
       - name: Download Lemo-Opuscar Library
@@ -67,16 +70,21 @@ jobs:
           sh /tmp/lemo-setup.sh | tee /tmp/lemo-setup.log
 
           LIB_PATH=$(sed -n 's/^LIB=//p' /tmp/lemo-setup.log | tail -n 1)
-
           test -n "$LIB_PATH"
           test -f "$LIB_PATH/AGENTS.md"
-
           echo "LIB=$LIB_PATH" >> "$GITHUB_ENV"
 
       - name: Install Library Dependencies
+        shell: bash
         run: |
           sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" deps
           node "$LIB/node_modules/playwright-core/cli.js" install-deps chromium
+
+          if [ ! -f "$LIB/node_modules/three/build/three.module.js" ]; then
+            npm install --prefix "$LIB" --no-save three
+          fi
+
+          test -f "$LIB/node_modules/three/build/three.module.js"
           ffmpeg -version
 
       - name: Prepare Film Project
@@ -87,7 +95,6 @@ jobs:
           PROJECT="$LIB/films/film-project"
           rm -rf "$PROJECT"
           mkdir -p "$PROJECT"
-
           unzip -q lemo-film.zip -d "$PROJECT"
 
           test -f "$PROJECT/TREATMENT.md"
@@ -98,11 +105,13 @@ jobs:
           STYLE=$(tr -d '[:space:]' < "$PROJECT/STYLE_SLUG")
 
           if [ "$STYLE" = "custom-3d-stylized" ]; then
-  test -f "$LIB/node_modules/three/build/three.module.js"
-else
-  test -f "$LIB/styles/$STYLE/STYLE.md"
-  sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" demo "$STYLE"
-fi
+            test -f "$LIB/node_modules/three/build/three.module.js"
+            mkdir -p "$PROJECT/node_modules"
+            ln -sfn "$LIB/node_modules/three" "$PROJECT/node_modules/three"
+          else
+            test -f "$LIB/styles/$STYLE/STYLE.md"
+            sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" demo "$STYLE"
+          fi
 
           DEPS=""
           if [ -f "$PROJECT/LEMO_DEPS" ]; then
@@ -129,8 +138,14 @@ fi
       - name: Render Film
         shell: bash
         run: |
-          PROJECT="$LIB/films/film-project"
+          export PATH="/usr/local/bin:$PATH"
+          hash -r
 
+          echo "FFmpeg yang digunakan:"
+          which ffmpeg
+          ffmpeg -version
+
+          PROJECT="$LIB/films/film-project"
           cd "$PROJECT"
           chmod +x build.sh
 
@@ -149,9 +164,9 @@ fi
           ffprobe -v error "${VIDEOS[0]}"
 
       - name: Prepare Output
+        shell: bash
         run: |
           PROJECT="$LIB/films/film-project"
-
           mkdir -p release
 
           cp "$PROJECT"/*.mp4 release/video.mp4
