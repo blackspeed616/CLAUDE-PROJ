@@ -8,8 +8,8 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
-    "agents": "^0.20.0",
-    "@modelcontextprotocol/server": "2.3.1",
+    "agents": "0.35.0",
+    "@modelcontextprotocol/server": "2.4.0",
     "zod": "^4.1.12",
     "fflate": "^0.8.2"
   },
