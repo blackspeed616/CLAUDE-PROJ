@@ -73,11 +73,14 @@ function createServer(env) {
         );
 
         if (existing.ok) {
-          sha = (await existing.json()).sha;
-        } else if (existing.status !== 404) {
-          throw new Error(`GitHub gagal membaca file: ${existing.status}`);
-        }
-
+  sha = (await existing.json()).sha;
+} else if (existing.status !== 404) {
+  const detail = await existing.text();
+  throw new Error(
+    `GitHub gagal membaca file: ${existing.status} - ${detail}`
+  );
+}
+        
         const response = await fetch(url, {
           method: "PUT",
           headers,
