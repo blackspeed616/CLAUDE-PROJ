@@ -17,9 +17,15 @@ jobs:
 
       - name: Ekstrak proyek dari zip
         run: |
+          # Hapus sisa folder lama jika ada agar bersih total
           rm -rf kucing3d
+          
+          # Ekstrak file zip baru Anda
           unzip -q kita-dimanipulasi-kucing-remotion3d.zip
-          ls kucing3d
+          
+          # [DEBUG] Jalankan ini untuk mengonfirmasi isi file index/Root yang diekstrak
+          echo "=== MEMERIKSA ISI ROOT.TSX YANG DIEKSTRAK ==="
+          cat kucing3d/src/Root.tsx || cat kucing3d/Root.tsx
 
       - uses: actions/setup-node@v4
         with:
