@@ -19,7 +19,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Create ZIP
+      - name: Create and validate ZIP
         run: |
           python3 - <<'PY'
           import os
@@ -29,25 +29,49 @@ jobs:
           source = "incoming"
           output = "lemo-film.zip"
 
-          if not os.path.isdir(source):
-              sys.exit("Folder incoming tidak ditemukan.")
+          excluded_files = {
+              "READY",
+              "README.md",
+              "test.txt"
+          }
+
+          excluded_dirs = {
+              "test-connection"
+          }
 
           files = []
+
           for root, dirs, names in os.walk(source):
+              dirs[:] = [
+                  d for d in dirs
+                  if d not in excluded_dirs
+              ]
+
               for name in names:
                   path = os.path.join(root, name)
-                  if os.path.relpath(path, source) != "READY":
-                      files.append(path)
+                  relative = os.path.relpath(path, source)
+
+                  if relative in excluded_files:
+                      continue
+
+                  files.append(path)
 
           if not files:
-              sys.exit("Tidak ada aset untuk dikemas.")
+              sys.exit("Tidak ada aset produksi. ZIP lama tetap dipertahankan.")
 
           with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
               for path in files:
                   archive.write(path, os.path.relpath(path, source))
 
+          with zipfile.ZipFile(output, "r") as archive:
+              bad_file = archive.testzip()
+
+              if bad_file:
+                  sys.exit(f"ZIP rusak: {bad_file}")
+
           size = os.path.getsize(output)
-          print(f"ZIP dibuat: {size / 1024 / 1024:.2f} MB")
+          print(f"ZIP valid: {size / 1024 / 1024:.2f} MB")
+          print(f"Jumlah aset: {len(files)}")
 
           if size > 70 * 1024 * 1024:
               sys.exit("ZIP melebihi batas aman 70 MB.")
@@ -73,7 +97,8 @@ jobs:
           headers = {
               "Authorization": f"Bearer {token}",
               "Accept": "application/vnd.github+json",
-              "X-GitHub-Api-Version": "2022-11-28"
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "CLAUDE-PROJ-Packager"
           }
 
           sha = None
