@@ -107,7 +107,7 @@ async function saveFile(env, file) {
 function createServer(env) {
   const server = new McpServer({
     name: "claude-proj",
-    version: "1.1.0"
+    version: "1.2.0"
   });
 
   const fileSchema = {
@@ -117,11 +117,12 @@ function createServer(env) {
     message: z.string().optional()
   };
 
+  // SIMPAN SATU FILE
   server.registerTool(
     "save_project_file",
     {
       description:
-        "Simpan satu file teks atau file biner ke GitHub CLAUDE-PROJ.",
+        "Simpan satu file teks atau file biner ke GitHub CLAUDE-PROJ. File harus berada di folder incoming.",
       inputSchema: fileSchema
     },
     async file => {
@@ -146,11 +147,12 @@ function createServer(env) {
     }
   );
 
+  // SIMPAN BANYAK FILE
   server.registerTool(
     "save_project_files",
     {
       description:
-        "Simpan hingga 10 file sekaligus ke GitHub CLAUDE-PROJ. Mendukung teks dan base64 untuk gambar, audio, video, dan dokumen. Maksimal 8 MB per file dan 30 MB total.",
+        "Simpan hingga 10 file sekaligus ke GitHub CLAUDE-PROJ. Mendukung teks dan base64. Maksimal 8 MB per file dan 30 MB total.",
       inputSchema: {
         files: z.array(z.object(fileSchema)).min(1).max(MAX_FILES)
       }
@@ -160,7 +162,9 @@ function createServer(env) {
         if (file.content_base64 !== undefined) {
           return total + Math.floor(file.content_base64.length * 3 / 4);
         }
-        return total + new TextEncoder().encode(file.content || "").length;
+
+        return total +
+          new TextEncoder().encode(file.content || "").length;
       }, 0);
 
       if (totalSize > MAX_BATCH_SIZE) {
@@ -195,6 +199,43 @@ function createServer(env) {
           ].join("\n")
         }]
       };
+    }
+  );
+
+  // FINALISASI DAN PICU PEMBUATAN ZIP
+  server.registerTool(
+    "finalize_project",
+    {
+      description:
+        "Panggil setelah semua aset proyek selesai diunggah. Memicu GitHub Actions untuk membuat ZIP baru dan mengganti lemo-film.zip yang lama.",
+      inputSchema: {}
+    },
+    async () => {
+      try {
+        const marker = `BUILD ${new Date().toISOString()}`;
+
+        await saveFile(env, {
+          path: "incoming/READY",
+          content: marker,
+          message: "Finalize project and trigger ZIP packaging"
+        });
+
+        return {
+          content: [{
+            type: "text",
+            text:
+              "Finalisasi berhasil. GitHub Actions telah dipicu untuk membuat ZIP baru dan mengganti lemo-film.zip lama. Periksa tab Actions untuk status proses."
+          }]
+        };
+      } catch (error) {
+        return {
+          isError: true,
+          content: [{
+            type: "text",
+            text: `Finalisasi gagal: ${error.message}`
+          }]
+        };
+      }
     }
   );
 
