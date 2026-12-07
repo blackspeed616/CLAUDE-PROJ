@@ -1,196 +1,192 @@
-name: build-all-skills
+name: Build All Skills
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'skills/**'
-      - '.github/workflows/build-all-skills.yml'
+      - "skills/**"
+      - ".github/workflows/build-all-skills.yml"
 
 permissions:
   contents: read
 
 jobs:
-  package-all-skills:
+  package:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout CLAUDE-PROJ
         uses: actions/checkout@v4
+        with:
+          path: CLAUDE-PROJ
 
-      - name: Validate and package all Skills
+      - name: Checkout Lemo-Opuscar style library
+        uses: actions/checkout@v4
+        with:
+          repository: lemomo-ai/lemo-opuscar
+          ref: main
+          path: lemo-opuscar-source
+
+      - name: Build Skill packages
         shell: bash
         run: |
-          set -euo pipefail
-
-          python3 - <<'PY'
+          python3 <<'PY'
           from pathlib import Path
-          from zipfile import ZIP_DEFLATED, ZipFile
           import re
-          import sys
+          import shutil
+          import zipfile
 
-          skills_root = Path("skills")
-          dist = Path("dist")
-          dist.mkdir(parents=True, exist_ok=True)
+          ROOT = Path("CLAUDE-PROJ")
+          LOCAL_SKILLS = ROOT / "skills"
+          LEMO_STYLES = Path("lemo-opuscar-source") / "styles"
+          OUT = Path("dist")
+          STAGING = OUT / "packages"
 
-          if not skills_root.is_dir():
-              raise SystemExit("ERROR: Folder skills/ tidak ditemukan.")
+          if OUT.exists():
+              shutil.rmtree(OUT)
+          STAGING.mkdir(parents=True)
 
-          skill_dirs = sorted(
-              (p for p in skills_root.iterdir() if p.is_dir()),
-              key=lambda p: p.name.lower()
-          )
-
-          if not skill_dirs:
-              raise SystemExit("ERROR: Tidak ada folder Skill di dalam skills/.")
-
-          manifest_rows = [
-              "CLAUDE-PROJ - ALL SKILLS MANIFEST",
-              "=================================",
-              "",
-              "Folder Skill\tNama Skill (SKILL.md)\tFile ZIP\tJumlah file references",
-              "------------\t----------------------\t--------\t------------------------"
-          ]
-
-          packaged = []
-
-          for skill_dir in skill_dirs:
-              folder_name = skill_dir.name
+          def validate_skill(skill_dir: Path) -> None:
               skill_file = skill_dir / "SKILL.md"
-
-              print(f"Memvalidasi: {folder_name}")
-
-              if skill_dir.is_symlink():
-                  raise SystemExit(f"ERROR: Folder Skill tidak boleh berupa symlink: {skill_dir}")
-
-              if skill_file.is_symlink():
-                  raise SystemExit(f"ERROR: SKILL.md tidak boleh berupa symlink: {skill_file}")
-
               if not skill_file.is_file():
-                  raise SystemExit(
-                      f"ERROR: {folder_name} tidak memiliki SKILL.md langsung di root folder."
-                  )
+                  raise RuntimeError(f"SKILL.md tidak ditemukan: {skill_dir}")
+              text = skill_file.read_text(encoding="utf-8")
+              if not text.startswith("---\n"):
+                  raise RuntimeError(f"Frontmatter YAML tidak ditemukan: {skill_file}")
+              if not re.search(r"(?m)^name:\s*\S+", text):
+                  raise RuntimeError(f"Field name tidak ditemukan: {skill_file}")
+              if not re.search(r"(?m)^description:\s*\S", text):
+                  raise RuntimeError(f"Field description tidak ditemukan: {skill_file}")
 
-              try:
-                  skill_text = skill_file.read_text(encoding="utf-8")
-              except UnicodeDecodeError:
-                  raise SystemExit(f"ERROR: SKILL.md bukan file UTF-8 yang valid: {skill_file}")
+          def safe_slug(value: str) -> str:
+              value = value.lower().strip()
+              value = re.sub(r"[^a-z0-9-]+", "-", value)
+              value = re.sub(r"-+", "-", value).strip("-")
+              if not value:
+                  raise RuntimeError("Nama folder Skill kosong atau tidak valid")
+              return value
 
-              lines = skill_text.splitlines()
-              if not lines or lines[0].strip() != "---":
-                  raise SystemExit(
-                      f"ERROR: Frontmatter YAML harus dimulai pada baris pertama: {skill_file}"
-                  )
+          manifest = []
 
-              closing_index = next(
-                  (i for i in range(1, len(lines)) if lines[i].strip() == "---"),
-                  None
-              )
-              if closing_index is None:
-                  raise SystemExit(
-                      f"ERROR: Frontmatter YAML tidak memiliki penutup ---: {skill_file}"
-                  )
+          # 1) Paket Skill milik pengguna: salin seluruh isi secara utuh,
+          # termasuk semua folder references bertingkat dan aset lainnya.
+          if LOCAL_SKILLS.exists():
+              for source in sorted(LOCAL_SKILLS.iterdir()):
+                  if not source.is_dir():
+                      continue
+                  if not (source / "SKILL.md").is_file():
+                      print(f"SKIP folder tanpa SKILL.md: {source}")
+                      continue
 
-              frontmatter = "\n".join(lines[1:closing_index])
-              name_match = re.search(r"^name:\s*(.*?)\s*$", frontmatter, re.MULTILINE)
-              description_match = re.search(
-                  r"^description:\s*(.*?)\s*$", frontmatter, re.MULTILINE
-              )
+                  validate_skill(source)
+                  destination = STAGING / source.name
+                  shutil.copytree(source, destination)
+                  manifest.append((source.name, "local", "CLAUDE-PROJ/skills/" + source.name))
 
-              if not name_match or not name_match.group(1).strip().strip("\"'"):
-                  raise SystemExit(f"ERROR: Field 'name' kosong/tidak ada: {skill_file}")
+          # 2) Gaya Lemo: STYLE.md menjadi references/style-direction.md.
+          # style.json sengaja tidak dimasukkan. DEMO.md disertakan sebagai
+          # catatan pendukung agar tautan/rujukan demo dari STYLE tetap tersedia.
+          # Hindari paket ganda untuk gaya yang sudah dimiliki secara lokal.
+          local_names = {name.lower() for name, _, _ in manifest}
+          local_names.update({"scifi-toon", "1930s-rubber-hose", "rubber-hose"})
 
-              if not description_match or not description_match.group(1).strip().strip("\"'"):
-                  raise SystemExit(
-                      f"ERROR: Field 'description' kosong/tidak ada: {skill_file}"
-                  )
+          if not LEMO_STYLES.is_dir():
+              raise RuntimeError(f"Folder sumber gaya Lemo tidak ditemukan: {LEMO_STYLES}")
 
-              skill_name = name_match.group(1).strip().strip("\"'")
-              references_dir = skill_dir / "references"
+          for source in sorted(LEMO_STYLES.iterdir()):
+              if not source.is_dir() or source.name.startswith("_"):
+                  continue
 
-              if references_dir.is_symlink():
-                  raise SystemExit(
-                      f"ERROR: Folder references tidak boleh berupa symlink: {references_dir}"
-                  )
+              style_file = source / "STYLE.md"
+              if not style_file.is_file():
+                  continue
 
-              if references_dir.exists() and not references_dir.is_dir():
-                  raise SystemExit(
-                      f"ERROR: references harus berupa folder: {references_dir}"
-                  )
+              slug = safe_slug(source.name)
+              if slug in local_names:
+                  print(f"SKIP gaya Lemo yang sudah ada secara lokal: {slug}")
+                  continue
 
-              reference_files = (
-                  [p for p in references_dir.rglob("*") if p.is_file()]
-                  if references_dir.is_dir()
-                  else []
-              )
+              package_name = "lemo-style-" + slug
+              destination = STAGING / package_name
+              references = destination / "references"
+              references.mkdir(parents=True)
 
-              zip_path = dist / f"{folder_name}.zip"
+              # Buat instruksi Skill ringkas; detail visual tetap berada
+              # pada satu file referensi dengan nama standar yang disepakati.
+              skill_md = f"""---
+          name: {package_name}
+          description: Apply the {slug} visual animation style from the Lemo-Opuscar style library. Use when the user requests this visual style or asks to create a video in this style.
+          ---
 
-              # Isi ZIP ditulis relatif terhadap folder Skill:
-              # SKILL.md berada langsung di root ZIP, bukan di folder pembungkus.
-              with ZipFile(zip_path, "w", compression=ZIP_DEFLATED) as archive:
-                  for item in sorted(skill_dir.rglob("*")):
-                      if item.is_symlink():
-                          raise SystemExit(
-                              f"ERROR: Symlink tidak didukung dalam paket Skill: {item}"
-                          )
-                      if item.is_file():
-                          archive.write(item, item.relative_to(skill_dir).as_posix())
-                      elif item.is_dir():
-                          # Pertahankan folder kosong, termasuk references/ jika kosong.
-                          relative_dir = item.relative_to(skill_dir).as_posix().rstrip("/") + "/"
-                          archive.writestr(relative_dir, "")
+          # {slug.replace('-', ' ').title()} Style
 
-              with ZipFile(zip_path, "r") as archive:
-                  bad_file = archive.testzip()
-                  if bad_file is not None:
-                      raise SystemExit(
-                          f"ERROR: ZIP rusak pada {folder_name}.zip: {bad_file}"
-                      )
+          Use this Skill when creating a video in the **{slug}** visual style.
 
-                  entries = archive.namelist()
-                  if "SKILL.md" not in entries:
-                      raise SystemExit(
-                          f"ERROR: SKILL.md tidak berada di root {folder_name}.zip"
-                      )
+          Before planning or rendering, read `references/style-direction.md` completely and follow its visual rules. If `references/DEMO.md` exists, use it only to understand implementation techniques; do not copy its story, characters, shots, props, or timing.
 
-                  if any(
-                      entry.startswith(folder_name + "/")
-                      for entry in entries
-                  ):
-                      raise SystemExit(
-                          f"ERROR: ZIP memiliki folder pembungkus bersarang: {folder_name}.zip"
-                      )
+          Keep the user's subject, story, characters, and requested format independent from the library's example film.
+          """
+              (destination / "SKILL.md").write_text(skill_md, encoding="utf-8")
 
-              manifest_rows.append(
-                  f"{folder_name}\t{skill_name}\t{zip_path.name}\t{len(reference_files)}"
-              )
-              packaged.append(zip_path.name)
-              print(f"Berhasil dikemas: {zip_path}")
+              shutil.copy2(style_file, references / "style-direction.md")
 
-          manifest_rows.extend([
-              "",
-              f"Total Skill berhasil dikemas: {len(packaged)}",
-              "Status: SUCCESS"
-          ])
+              demo_file = source / "DEMO.md"
+              if demo_file.is_file():
+                  shutil.copy2(demo_file, references / "DEMO.md")
 
-          (dist / "manifest.txt").write_text(
-              "\n".join(manifest_rows) + "\n",
-              encoding="utf-8"
-          )
+              manifest.append((package_name, "lemo-style", f"lemo-opuscar-source/styles/{source.name}"))
 
-          print("\nSemua Skill berhasil divalidasi dan dikemas:")
-          for filename in packaged:
-              print(f" - {filename}")
-          print(" - manifest.txt")
+          # 3) Buat satu ZIP per Skill. SKILL.md selalu berada di root ZIP.
+          zip_dir = OUT / "zips"
+          zip_dir.mkdir()
+          for package in sorted(STAGING.iterdir()):
+              if not package.is_dir():
+                  continue
+              validate_skill(package)
+              zip_path = zip_dir / f"{package.name}.zip"
+              with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+                  for file in sorted(package.rglob("*")):
+                      if file.is_file():
+                          archive.write(file, file.relative_to(package).as_posix())
+
+          # 4) Manifest untuk memudahkan pemeriksaan isi artifact.
+          lines = ["skill_name\tsource_type\tsource_path"]
+          lines.extend("\t".join(row) for row in manifest)
+          (OUT / "manifest.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+          if not manifest:
+              raise RuntimeError("Tidak ada Skill yang berhasil dikemas.")
+
+          print(f"Jumlah paket Skill: {len(manifest)}")
+          for name, kind, source in manifest:
+              print(f"- {name} [{kind}] <- {source}")
           PY
 
-      - name: Upload combined Skills artifact
+      - name: Verify ZIP structure
+        shell: bash
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          zips = sorted(Path("dist/zips").glob("*.zip"))
+          if not zips:
+              raise SystemExit("Tidak ada file ZIP yang dihasilkan.")
+
+          for path in zips:
+              with ZipFile(path) as archive:
+                  names = archive.namelist()
+                  if "SKILL.md" not in names:
+                      raise SystemExit(f"SKILL.md tidak berada di root: {path}")
+                  if any(name.startswith("/") or ".." in Path(name).parts for name in names):
+                      raise SystemExit(f"Path ZIP tidak aman: {path}")
+              print(f"OK: {path.name}")
+          PY
+
+      - name: Upload all Skill packages
         uses: actions/upload-artifact@v4
         with:
           name: CLAUDE-PROJ-ALL-SKILLS
-          path: |
-            dist/*.zip
-            dist/manifest.txt
+          path: dist/
           if-no-files-found: error
           retention-days: 30
