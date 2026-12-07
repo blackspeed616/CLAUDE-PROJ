@@ -202,15 +202,20 @@ function createServer(env) {
     }
   );
 
+  
   // FINALISASI DAN PICU PEMBUATAN ZIP
   server.registerTool(
     "finalize_project",
     {
       description:
-        "Panggil setelah semua aset proyek selesai diunggah. Memicu GitHub Actions untuk membuat ZIP baru dan mengganti lemo-film.zip yang lama.",
-      inputSchema: {}
+        "Panggil setelah seluruh aset proyek selesai diunggah. Memicu GitHub Actions untuk membuat ZIP baru dan mengganti lemo-film.zip lama.",
+      inputSchema: {
+        confirmation: z.string().min(1).describe(
+          "Konfirmasi bahwa seluruh aset proyek sudah selesai diunggah."
+        )
+      }
     },
-    async () => {
+    async ({ confirmation }) => {
       try {
         const marker = `BUILD ${new Date().toISOString()}`;
 
@@ -224,7 +229,7 @@ function createServer(env) {
           content: [{
             type: "text",
             text:
-              "Finalisasi berhasil. GitHub Actions telah dipicu untuk membuat ZIP baru dan mengganti lemo-film.zip lama. Periksa tab Actions untuk status proses."
+              "Finalisasi berhasil. GitHub Actions telah dipicu untuk membuat ZIP baru dan mengganti lemo-film.zip lama."
           }]
         };
       } catch (error) {
@@ -238,23 +243,3 @@ function createServer(env) {
       }
     }
   );
-
-  return server;
-}
-
-export default {
-  async fetch(request, env, ctx) {
-    if (
-      request.headers.get("Authorization") !==
-      `Bearer ${env.MCP_API_KEY}`
-    ) {
-      return new Response("Unauthorized", { status: 401 });
-    }
-
-    return createMcpHandler(() => createServer(env))(
-      request,
-      env,
-      ctx
-    );
-  }
-};
