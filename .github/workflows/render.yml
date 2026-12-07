@@ -42,7 +42,7 @@ jobs:
       - name: Render Video Vertikal (1080x1920)
         run: |
           cd kucing3d
-          npx remotion render src/index.ts AnimeCatWalking out/video.mp4 --codec=h264 --gl=swangle --concurrency=100% --timeout=180000
+          npx remotion render src/index.ts GenshinScene out/video.mp4 --codec=h264 --gl=swangle --concurrency=100% --timeout=180000
 
       - name: Publikasikan ke Release (Unduh MP4 Langsung di HP)
         uses: softprops/action-gh-release@v2
