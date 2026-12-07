@@ -1,0 +1,196 @@
+name: build-all-skills
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'skills/**'
+      - '.github/workflows/build-all-skills.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package-all-skills:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate and package all Skills
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+          import re
+          import sys
+
+          skills_root = Path("skills")
+          dist = Path("dist")
+          dist.mkdir(parents=True, exist_ok=True)
+
+          if not skills_root.is_dir():
+              raise SystemExit("ERROR: Folder skills/ tidak ditemukan.")
+
+          skill_dirs = sorted(
+              (p for p in skills_root.iterdir() if p.is_dir()),
+              key=lambda p: p.name.lower()
+          )
+
+          if not skill_dirs:
+              raise SystemExit("ERROR: Tidak ada folder Skill di dalam skills/.")
+
+          manifest_rows = [
+              "CLAUDE-PROJ - ALL SKILLS MANIFEST",
+              "=================================",
+              "",
+              "Folder Skill\tNama Skill (SKILL.md)\tFile ZIP\tJumlah file references",
+              "------------\t----------------------\t--------\t------------------------"
+          ]
+
+          packaged = []
+
+          for skill_dir in skill_dirs:
+              folder_name = skill_dir.name
+              skill_file = skill_dir / "SKILL.md"
+
+              print(f"Memvalidasi: {folder_name}")
+
+              if skill_dir.is_symlink():
+                  raise SystemExit(f"ERROR: Folder Skill tidak boleh berupa symlink: {skill_dir}")
+
+              if skill_file.is_symlink():
+                  raise SystemExit(f"ERROR: SKILL.md tidak boleh berupa symlink: {skill_file}")
+
+              if not skill_file.is_file():
+                  raise SystemExit(
+                      f"ERROR: {folder_name} tidak memiliki SKILL.md langsung di root folder."
+                  )
+
+              try:
+                  skill_text = skill_file.read_text(encoding="utf-8")
+              except UnicodeDecodeError:
+                  raise SystemExit(f"ERROR: SKILL.md bukan file UTF-8 yang valid: {skill_file}")
+
+              lines = skill_text.splitlines()
+              if not lines or lines[0].strip() != "---":
+                  raise SystemExit(
+                      f"ERROR: Frontmatter YAML harus dimulai pada baris pertama: {skill_file}"
+                  )
+
+              closing_index = next(
+                  (i for i in range(1, len(lines)) if lines[i].strip() == "---"),
+                  None
+              )
+              if closing_index is None:
+                  raise SystemExit(
+                      f"ERROR: Frontmatter YAML tidak memiliki penutup ---: {skill_file}"
+                  )
+
+              frontmatter = "\n".join(lines[1:closing_index])
+              name_match = re.search(r"^name:\s*(.*?)\s*$", frontmatter, re.MULTILINE)
+              description_match = re.search(
+                  r"^description:\s*(.*?)\s*$", frontmatter, re.MULTILINE
+              )
+
+              if not name_match or not name_match.group(1).strip().strip("\"'"):
+                  raise SystemExit(f"ERROR: Field 'name' kosong/tidak ada: {skill_file}")
+
+              if not description_match or not description_match.group(1).strip().strip("\"'"):
+                  raise SystemExit(
+                      f"ERROR: Field 'description' kosong/tidak ada: {skill_file}"
+                  )
+
+              skill_name = name_match.group(1).strip().strip("\"'")
+              references_dir = skill_dir / "references"
+
+              if references_dir.is_symlink():
+                  raise SystemExit(
+                      f"ERROR: Folder references tidak boleh berupa symlink: {references_dir}"
+                  )
+
+              if references_dir.exists() and not references_dir.is_dir():
+                  raise SystemExit(
+                      f"ERROR: references harus berupa folder: {references_dir}"
+                  )
+
+              reference_files = (
+                  [p for p in references_dir.rglob("*") if p.is_file()]
+                  if references_dir.is_dir()
+                  else []
+              )
+
+              zip_path = dist / f"{folder_name}.zip"
+
+              # Isi ZIP ditulis relatif terhadap folder Skill:
+              # SKILL.md berada langsung di root ZIP, bukan di folder pembungkus.
+              with ZipFile(zip_path, "w", compression=ZIP_DEFLATED) as archive:
+                  for item in sorted(skill_dir.rglob("*")):
+                      if item.is_symlink():
+                          raise SystemExit(
+                              f"ERROR: Symlink tidak didukung dalam paket Skill: {item}"
+                          )
+                      if item.is_file():
+                          archive.write(item, item.relative_to(skill_dir).as_posix())
+                      elif item.is_dir():
+                          # Pertahankan folder kosong, termasuk references/ jika kosong.
+                          relative_dir = item.relative_to(skill_dir).as_posix().rstrip("/") + "/"
+                          archive.writestr(relative_dir, "")
+
+              with ZipFile(zip_path, "r") as archive:
+                  bad_file = archive.testzip()
+                  if bad_file is not None:
+                      raise SystemExit(
+                          f"ERROR: ZIP rusak pada {folder_name}.zip: {bad_file}"
+                      )
+
+                  entries = archive.namelist()
+                  if "SKILL.md" not in entries:
+                      raise SystemExit(
+                          f"ERROR: SKILL.md tidak berada di root {folder_name}.zip"
+                      )
+
+                  if any(
+                      entry.startswith(folder_name + "/")
+                      for entry in entries
+                  ):
+                      raise SystemExit(
+                          f"ERROR: ZIP memiliki folder pembungkus bersarang: {folder_name}.zip"
+                      )
+
+              manifest_rows.append(
+                  f"{folder_name}\t{skill_name}\t{zip_path.name}\t{len(reference_files)}"
+              )
+              packaged.append(zip_path.name)
+              print(f"Berhasil dikemas: {zip_path}")
+
+          manifest_rows.extend([
+              "",
+              f"Total Skill berhasil dikemas: {len(packaged)}",
+              "Status: SUCCESS"
+          ])
+
+          (dist / "manifest.txt").write_text(
+              "\n".join(manifest_rows) + "\n",
+              encoding="utf-8"
+          )
+
+          print("\nSemua Skill berhasil divalidasi dan dikemas:")
+          for filename in packaged:
+              print(f" - {filename}")
+          print(" - manifest.txt")
+          PY
+
+      - name: Upload combined Skills artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CLAUDE-PROJ-ALL-SKILLS
+          path: |
+            dist/*.zip
+            dist/manifest.txt
+          if-no-files-found: error
+          retention-days: 30
