@@ -243,3 +243,23 @@ function createServer(env) {
       }
     }
   );
+
+  return server;
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    if (
+      request.headers.get("Authorization") !==
+      `Bearer ${env.MCP_API_KEY}`
+    ) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+
+    return createMcpHandler(() => createServer(env))(
+      request,
+      env,
+      ctx
+    );
+  }
+};
