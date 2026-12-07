@@ -122,3 +122,20 @@ Use the official library pages for clarification when online access is available
 - Technique guide: https://github.com/lemomo-ai/lemo-opuscar/blob/main/TECHNIQUE.md
 
 This is an independent user-authored production aid, not an official LemoLab product. It summarizes operational and visual principles in original wording; it does not include the library's demo story or copy its demo assets.
+
+## Strict Environment Rules
+
+Claude must only create the film project. GitHub Actions handles the rendering environment.
+
+- NEVER run `git clone` to download Lemo-Opuscar.
+- NEVER install Lemo-Opuscar or its dependencies in Claude's environment.
+- NEVER run local rendering or local browser rendering.
+- NEVER inspect the library by cloning its repository.
+- NEVER recreate or duplicate the library setup process.
+- Do not spend tokens investigating renderer internals unless explicitly requested.
+- Use the existing `render-lemo.yml` workflow as the technical contract.
+- Assume GitHub Actions will download the library, install dependencies, and render the MP4.
+- Focus on creating original film content and a complete, ZIP-ready project.
+- If technical information is missing, consult official documentation without cloning the repository.
+
+**Target:** Produce `lemo-film.zip`, ready to upload to the root of `CLAUDE-PROJ` and render through GitHub Actions.
