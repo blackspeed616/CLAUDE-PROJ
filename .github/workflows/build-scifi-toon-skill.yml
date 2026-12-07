@@ -1,0 +1,48 @@
+name: build-scifi-toon-skill
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'skills/scifi-toon/**'
+      - '.github/workflows/build-scifi-toon-skill.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Skill structure
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f skills/scifi-toon/SKILL.md
+          grep -q '^name: scifi-toon-film$' skills/scifi-toon/SKILL.md
+          test -f skills/scifi-toon/references/PROJECT-CONTRACT.md
+          test -f skills/scifi-toon/references/STYLE-DIRECTION.md
+          test -f skills/scifi-toon/references/QA-CHECKLIST.md
+
+      - name: Package Skill ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cd skills
+          zip -qr ../dist/scifi-toon-skill.zip scifi-toon
+          cd ..
+          unzip -l dist/scifi-toon-skill.zip
+          unzip -p dist/scifi-toon-skill.zip scifi-toon/SKILL.md >/dev/null
+          test -s dist/scifi-toon-skill.zip
+
+      - name: Upload Skill package
+        uses: actions/upload-artifact@v4
+        with:
+          name: scifi-toon-skill
+          path: dist/scifi-toon-skill.zip
+          if-no-files-found: error
+          retention-days: 30
