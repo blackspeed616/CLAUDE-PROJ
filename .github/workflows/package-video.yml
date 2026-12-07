@@ -1,1 +1,110 @@
 
+name: Package Video Project
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - incoming/READY
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create ZIP
+        run: |
+          python3 - <<'PY'
+          import os
+          import zipfile
+          import sys
+
+          source = "incoming"
+          output = "lemo-film.zip"
+
+          if not os.path.isdir(source):
+              sys.exit("Folder incoming tidak ditemukan.")
+
+          files = []
+          for root, dirs, names in os.walk(source):
+              for name in names:
+                  path = os.path.join(root, name)
+                  if os.path.relpath(path, source) != "READY":
+                      files.append(path)
+
+          if not files:
+              sys.exit("Tidak ada aset untuk dikemas.")
+
+          with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+              for path in files:
+                  archive.write(path, os.path.relpath(path, source))
+
+          size = os.path.getsize(output)
+          print(f"ZIP dibuat: {size / 1024 / 1024:.2f} MB")
+
+          if size > 70 * 1024 * 1024:
+              sys.exit("ZIP melebihi batas aman 70 MB.")
+          PY
+
+      - name: Replace ZIP on GitHub
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import json
+          import base64
+          import urllib.request
+          import urllib.error
+
+          repo = os.environ["GH_REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          path = "lemo-film.zip"
+          api = f"https://api.github.com/repos/{repo}/contents/{path}"
+
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"
+          }
+
+          sha = None
+
+          try:
+              req = urllib.request.Request(api + "?ref=main", headers=headers)
+              with urllib.request.urlopen(req) as response:
+                  sha = json.loads(response.read())["sha"]
+          except urllib.error.HTTPError as error:
+              if error.code != 404:
+                  raise
+
+          with open(path, "rb") as file:
+              content = base64.b64encode(file.read()).decode()
+
+          payload = {
+              "message": "Update lemo-film.zip",
+              "content": content,
+              "branch": "main"
+          }
+
+          if sha:
+              payload["sha"] = sha
+
+          req = urllib.request.Request(
+              api,
+              data=json.dumps(payload).encode(),
+              headers=headers,
+              method="PUT"
+          )
+
+          with urllib.request.urlopen(req) as response:
+              print("ZIP berhasil diperbarui di GitHub.")
+          PY
