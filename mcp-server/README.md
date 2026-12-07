@@ -15,3 +15,5 @@ Backend MCP untuk menghubungkan Claude.ai dengan repository CLAUDE-PROJ.
 GitHub token dan MCP API key disimpan sebagai Cloudflare Worker Secrets.
 
 Jangan menyimpan token atau kredensial di repository.
+
+Trigger Cloudflare build
