@@ -191,7 +191,7 @@ jobs:
       # STEP BARU: OTOMATIS KIRIM KE GOOGLE DRIVE
       # ==========================================
       - name: Upload MP4 to Google Drive Cloud
-        uses: adityak74/google-drive-upload-git-action
+        uses: adityak74/google-drive-upload-git-action@main
         with:
           credentials: ${{ secrets.GDRIVE_CREDENTIALS }}
           filename: release/video.mp4
