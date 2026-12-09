@@ -186,3 +186,14 @@ jobs:
           tag_name: lemo-${{ github.run_number }}-${{ github.run_attempt }}
           name: Lemo-Opuscar Video ${{ github.run_number }}
           files: release/*
+
+      # ==========================================
+      # STEP BARU: OTOMATIS KIRIM KE GOOGLE DRIVE
+      # ==========================================
+      - name: Upload MP4 to Google Drive Cloud
+        uses: adityassaro/google-drive-upload-action@v1.0.1
+        with:
+          credentials: ${{ secrets.GDRIVE_CREDENTIALS }}
+          filename: release/video.mp4
+          folderId: ${{ secrets.GDRIVE_FOLDER_ID }}
+          overwrite: "false" # Ubah ke true jika ingin nama file menimpa
