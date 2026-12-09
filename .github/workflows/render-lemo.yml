@@ -187,13 +187,19 @@ jobs:
           name: Lemo-Opuscar Video ${{ github.run_number }}
           files: release/*
 
-      # ==========================================
-      # STEP BARU: OTOMATIS KIRIM KE GOOGLE DRIVE
-      # ==========================================
-      - name: Upload MP4 to Google Drive Cloud
-        uses: adityak74/google-drive-upload-git-action@main
-        with:
-          credentials: ${{ secrets.GDRIVE_CREDENTIALS }}
-          filename: release/video.mp4
-          folderId: ${{ secrets.GDRIVE_FOLDER_ID }}
-          overwrite: "false" # Ubah ke true jika ingin nama file menimpa
+      - name: Upload Video Besar ke Telegram (Kualitas Asli)
+        run: |
+          pip install telethon
+          python -c "
+          import os
+          from telethon.sync import TelegramClient
+          from telethon.sessions import StringSession
+
+          client = TelegramClient(StringSession(os.environ['TG_SESSION']), int(os.environ['TG_API_ID']), os.environ['TG_API_HASH'])
+          with client:
+              client.send_file('me', 'release/video.mp4', caption='Hasil Render Selesai!', force_document=True)
+          "
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
