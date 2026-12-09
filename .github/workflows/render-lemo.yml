@@ -1,3 +1,4 @@
+
 name: render-lemo-opuscar
 
 on:
@@ -91,6 +92,9 @@ jobs:
         shell: bash
         run: |
           test -f lemo-film.zip
+
+          SOURCE_ZIP_SHA=$(git hash-object lemo-film.zip)
+          echo "SOURCE_ZIP_SHA=$SOURCE_ZIP_SHA" >> "$GITHUB_ENV"
 
           PROJECT="$LIB/films/film-project"
           rm -rf "$PROJECT"
@@ -203,3 +207,39 @@ jobs:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TG_SESSION: ${{ secrets.TG_SESSION }}
+
+      - name: Cleanup Source ZIP
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Memeriksa source ZIP di repository..."
+
+          git fetch origin "$GITHUB_REF"
+          git checkout -B cleanup FETCH_HEAD
+
+          CURRENT_SHA=$(git rev-parse HEAD:lemo-film.zip 2>/dev/null || true)
+
+          if [ -z "$CURRENT_SHA" ]; then
+            echo "Source ZIP sudah tidak ada."
+            exit 0
+          fi
+
+          if [ "$CURRENT_SHA" != "$SOURCE_ZIP_SHA" ]; then
+            echo "Source ZIP sudah diperbarui."
+            echo "Cleanup dibatalkan demi keamanan."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git rm lemo-film.zip
+
+          git commit -m "chore: remove rendered source [skip ci]"
+
+          git push origin HEAD:"$GITHUB_REF"
+
+          echo "Source ZIP berhasil dihapus."
+          echo "Repository siap menerima proyek berikutnya."
