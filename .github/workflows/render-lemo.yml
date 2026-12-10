@@ -135,19 +135,48 @@ jobs:
                   os.environ["TG_API_HASH"]
               )
 
-              await client.connect()
+                          await client.connect()
 
-              try:
-                  if not await client.is_user_authorized():
-                      raise RuntimeError("TG_SESSION tidak terotorisasi.")
+            try:
+                if not await client.is_user_authorized():
+                    raise RuntimeError("TG_SESSION tidak terotorisasi.")
 
-                  msg = await client.get_messages(
-                      "@GitRenderer_bot",
-                      ids=int(os.environ["TELEGRAM_MESSAGE_ID"])
-                  )
+                me = await client.get_me()
+                print(f"Telegram session user ID: {me.id}")
 
-                  if not msg or not msg.document:
-                      raise RuntimeError("Pesan tidak berisi dokumen.")
+                if me.id != 9291140834:
+                    raise RuntimeError(
+                        f"TG_SESSION salah akun. "
+                        f"Seharusnya 9291140834, ditemukan {me.id}."
+                    )
+
+                msg = await client.get_messages(
+                    "@GitRenderer_bot",
+                    ids=int(os.environ["TELEGRAM_MESSAGE_ID"])
+                )
+
+                if not msg:
+                    raise RuntimeError("Pesan Telegram tidak ditemukan.")
+
+                print(f"Message ID: {msg.id}")
+                print(f"Chat ID: {msg.chat_id}")
+                print(f"Sender ID: {msg.sender_id}")
+                print(f"Media type: {type(msg.media).__name__}")
+                print(f"Document: {msg.document is not None}")
+
+                if not msg.document:
+                    recent = await client.get_messages(
+                        "@GitRenderer_bot",
+                        limit=5
+                    )
+                    for item in recent:
+                        print(
+                            f"Recent message: ID={item.id}, "
+                            f"Document={item.document is not None}, "
+                            f"Text={item.message[:80] if item.message else ''}"
+                        )
+
+                    raise RuntimeError("Pesan ditemukan tetapi tidak memiliki dokumen.")
 
                   if msg.sender_id != int(os.environ["EXPECTED_USER_ID"]):
                       raise RuntimeError("Pengirim tidak diizinkan.")
