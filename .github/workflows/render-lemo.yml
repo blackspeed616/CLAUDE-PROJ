@@ -120,92 +120,71 @@ jobs:
           TELEGRAM_MESSAGE_ID: ${{ inputs.telegram_message_id }}
           EXPECTED_USER_ID: '9291140834'
         run: |
+          set -euo pipefail
           python -m pip install --disable-pip-version-check 'telethon<2'
 
           python - <<'PY'
           import os
-          import asyncio
-          from telethon import TelegramClient
+          from telethon.sync import TelegramClient
           from telethon.sessions import StringSession
 
-          async def main():
-              client = TelegramClient(
-                  StringSession(os.environ["TG_SESSION"]),
-                  int(os.environ["TG_API_ID"]),
-                  os.environ["TG_API_HASH"]
+          client = TelegramClient(
+              StringSession(os.environ["TG_SESSION"]),
+              int(os.environ["TG_API_ID"]),
+              os.environ["TG_API_HASH"]
+          )
+
+          with client:
+              if not client.is_user_authorized():
+                  raise RuntimeError("TG_SESSION tidak terotorisasi.")
+
+              me = client.get_me()
+              print(f"Telegram session user ID: {me.id}")
+
+              if me.id != int(os.environ["EXPECTED_USER_ID"]):
+                  raise RuntimeError(f"TG_SESSION salah akun: {me.id}")
+
+              chat = client.get_entity("@GitRenderer_bot")
+              msg = client.get_messages(
+                  chat,
+                  ids=int(os.environ["TELEGRAM_MESSAGE_ID"])
               )
 
-                          await client.connect()
+              if not msg:
+                  raise RuntimeError("Pesan Telegram tidak ditemukan.")
 
-            try:
-                if not await client.is_user_authorized():
-                    raise RuntimeError("TG_SESSION tidak terotorisasi.")
+              print(f"Message ID: {msg.id}")
+              print(f"Sender ID: {msg.sender_id}")
+              print(f"Document: {msg.document is not None}")
 
-                me = await client.get_me()
-                print(f"Telegram session user ID: {me.id}")
+              if not msg.document:
+                  recent = client.get_messages(chat, limit=5)
+                  for item in recent:
+                      print(
+                          f"Recent ID={item.id}, "
+                          f"Document={item.document is not None}"
+                      )
+                  raise RuntimeError("Pesan tidak berisi dokumen.")
 
-                if me.id != 9291140834:
-                    raise RuntimeError(
-                        f"TG_SESSION salah akun. "
-                        f"Seharusnya 9291140834, ditemukan {me.id}."
-                    )
+              if msg.sender_id != int(os.environ["EXPECTED_USER_ID"]):
+                  raise RuntimeError("Pengirim tidak diizinkan.")
 
-                msg = await client.get_messages(
-                    "@GitRenderer_bot",
-                    ids=int(os.environ["TELEGRAM_MESSAGE_ID"])
-                )
+              filename = msg.file.name or ""
+              if not filename.lower().endswith(".zip"):
+                  raise RuntimeError("File harus berformat ZIP.")
 
-                if not msg:
-                    raise RuntimeError("Pesan Telegram tidak ditemukan.")
+              if not 0 < msg.file.size <= 500 * 1024 * 1024:
+                  raise RuntimeError("Ukuran ZIP tidak valid.")
 
-                print(f"Message ID: {msg.id}")
-                print(f"Chat ID: {msg.chat_id}")
-                print(f"Sender ID: {msg.sender_id}")
-                print(f"Media type: {type(msg.media).__name__}")
-                print(f"Document: {msg.document is not None}")
+              msg.download_media(file="lemo-film.zip")
 
-                if not msg.document:
-                    recent = await client.get_messages(
-                        "@GitRenderer_bot",
-                        limit=5
-                    )
-                    for item in recent:
-                        print(
-                            f"Recent message: ID={item.id}, "
-                            f"Document={item.document is not None}, "
-                            f"Text={item.message[:80] if item.message else ''}"
-                        )
+              if not os.path.isfile("lemo-film.zip"):
+                  raise RuntimeError("ZIP gagal diunduh.")
 
-                    raise RuntimeError("Pesan ditemukan tetapi tidak memiliki dokumen.")
+              if os.path.getsize("lemo-film.zip") != msg.file.size:
+                  raise RuntimeError("Ukuran hasil unduhan tidak sesuai.")
 
-                  if msg.sender_id != int(os.environ["EXPECTED_USER_ID"]):
-                      raise RuntimeError("Pengirim tidak diizinkan.")
-
-                  filename = msg.file.name or ""
-
-                  if not filename.lower().endswith(".zip"):
-                      raise RuntimeError("File harus berformat ZIP.")
-
-                  if msg.file.size > 500 * 1024 * 1024:
-                      raise RuntimeError("Ukuran ZIP melebihi 500 MB.")
-
-                  if msg.file.size <= 0:
-                      raise RuntimeError("File kosong.")
-
-                  await msg.download_media(file="lemo-film.zip")
-
-                  if not os.path.isfile("lemo-film.zip"):
-                      raise RuntimeError("ZIP gagal diunduh.")
-
-                  if os.path.getsize("lemo-film.zip") != msg.file.size:
-                      raise RuntimeError("Ukuran file hasil unduhan tidak sesuai.")
-
-                  print("ZIP berhasil diunduh.")
-
-              finally:
-                  await client.disconnect()
-
-          asyncio.run(main())
+              print("ZIP berhasil diunduh.")
           PY
 
       - name: Prepare Film Project
