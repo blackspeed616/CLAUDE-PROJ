@@ -130,6 +130,7 @@ jobs:
             exit 1
           fi
 
+      
       - name: Download ZIP from Telegram
         if: ${{ github.event_name == 'workflow_dispatch' }}
         shell: bash
@@ -158,70 +159,77 @@ jobs:
           try:
               client.start()
 
-              print(f"Connected: {client.is_connected()}")
-
               me = client.get_me()
-              print(f"Telegram session user ID: {me.id}")
-
               expected_id = int(os.environ["EXPECTED_USER_ID"])
+              target_id = int(os.environ["TELEGRAM_MESSAGE_ID"])
+
+              print(f"Telegram session user ID: {me.id}")
+              print(f"Target message ID dari Worker: {target_id}")
 
               if me.id != expected_id:
                   raise RuntimeError(
-                      f"TG_SESSION salah akun. Ditemukan {me.id}."
+                      f"TG_SESSION salah akun: {me.id}"
                   )
 
               chat = client.get_entity("@GitRenderer_bot")
-              target_id = int(os.environ["TELEGRAM_MESSAGE_ID"])
-
               print(f"Bot ID: {chat.id}")
-              print(f"Target message ID dari Worker: {target_id}")
 
               messages = client.get_messages(chat, limit=100)
 
-              msg = next(
-                  (item for item in messages if item.id == target_id),
-                  None
-              )
+              # Cari dokumen ZIP milik pengguna di sekitar ID target.
+              candidates = []
 
-              if not msg:
-                  print("Pesan target tidak ditemukan.")
-                  print("20 pesan terbaru:")
+              for item in messages:
+                  if item.sender_id != expected_id:
+                      continue
+
+                  if not item.document or not item.file:
+                      continue
+
+                  filename = item.file.name or ""
+
+                  if not filename.lower().endswith(".zip"):
+                      continue
+
+                  size = item.file.size or 0
+
+                  if not 0 < size <= 500 * 1024 * 1024:
+                      continue
+
+                  distance = abs(item.id - target_id)
+
+                  candidates.append((distance, item))
+
+              if not candidates:
+                  print("Dokumen ZIP pengguna tidak ditemukan.")
+                  print("Pesan terbaru:")
 
                   for item in messages[:20]:
                       print(
                           f"ID={item.id} | "
                           f"Sender={item.sender_id} | "
                           f"Document={item.document is not None} | "
-                          f"Text={(item.message or '')[:80]}"
+                          f"Text={(item.message or '')[:60]}"
                       )
 
-                  raise RuntimeError(
-                      "Pesan target tidak ditemukan di riwayat bot."
-                  )
+                  raise RuntimeError("ZIP pengguna tidak ditemukan.")
 
-              print(f"Pesan ditemukan: {msg.id}")
+              candidates.sort(key=lambda x: (x[0], -x[1].id))
+              distance, msg = candidates[0]
+
+              print(f"ID target: {target_id}")
+              print(f"ID dokumen terpilih: {msg.id}")
+              print(f"Selisih ID: {distance}")
               print(f"Pengirim: {msg.sender_id}")
-              print(f"Dokumen: {msg.document is not None}")
+              print(f"Nama file: {msg.file.name}")
+              print(f"Ukuran: {msg.file.size} bytes")
 
-              if not msg.document:
-                  raise RuntimeError("Pesan target bukan dokumen.")
-
-              if msg.sender_id != expected_id:
-                  raise RuntimeError("Pengirim tidak diizinkan.")
-
-              filename = msg.file.name or ""
-
-              if not filename.lower().endswith(".zip"):
-                  raise RuntimeError("File harus berformat ZIP.")
-
-              file_size = msg.file.size
-
-              if not 0 < file_size <= 500 * 1024 * 1024:
-                  raise RuntimeError("Ukuran ZIP tidak valid.")
-
-              print(f"Nama file: {filename}")
-              print(f"Ukuran file: {file_size} bytes")
-              print("Mulai mengunduh ZIP...")
+              # Batasi pencarian agar tidak mengambil ZIP lama secara keliru.
+              if distance > 3:
+                  raise RuntimeError(
+                      "ZIP terdekat terlalu jauh dari ID target. "
+                      "Pengunduhan dibatalkan demi keamanan."
+                  )
 
               downloaded = msg.download_media(file="lemo-film.zip")
 
@@ -230,10 +238,8 @@ jobs:
 
               actual_size = os.path.getsize("lemo-film.zip")
 
-              if actual_size != file_size:
-                  raise RuntimeError(
-                      f"Ukuran tidak sesuai: {actual_size} vs {file_size}"
-                  )
+              if actual_size != msg.file.size:
+                  raise RuntimeError("Ukuran ZIP hasil unduhan tidak sesuai.")
 
               print("BERHASIL: ZIP Telegram sudah diunduh.")
 
