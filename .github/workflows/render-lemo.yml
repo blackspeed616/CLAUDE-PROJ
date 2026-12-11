@@ -165,47 +165,27 @@ jobs:
                   raise RuntimeError(f"TG_SESSION salah akun: {me.id}")
 
               chat = client.get_entity("@GitRenderer_bot")
-              msg = client.get_messages(
-                  chat,
-                  ids=int(os.environ["TELEGRAM_MESSAGE_ID"])
-              )
+          target_id = int(os.environ["TELEGRAM_MESSAGE_ID"])
 
-              if not msg:
-                  raise RuntimeError("Pesan Telegram tidak ditemukan.")
+          print(f"Target message ID dari Worker: {target_id}")
+          print(f"Bot ID: {chat.id}")
 
-              print(f"Message ID: {msg.id}")
-              print(f"Sender ID: {msg.sender_id}")
-              print(f"Document: {msg.document is not None}")
+          msg = client.get_messages(chat, ids=target_id)
 
-              if not msg.document:
-                  recent = client.get_messages(chat, limit=5)
-                  for item in recent:
-                      print(
-                          f"Recent ID={item.id}, "
-                          f"Document={item.document is not None}"
-                      )
-                  raise RuntimeError("Pesan tidak berisi dokumen.")
+          if not msg:
+              print("Pesan target tidak ditemukan. Memeriksa 20 pesan terbaru...")
 
-              if msg.sender_id != int(os.environ["EXPECTED_USER_ID"]):
-                  raise RuntimeError("Pengirim tidak diizinkan.")
+              recent = client.get_messages(chat, limit=20)
 
-              filename = msg.file.name or ""
-              if not filename.lower().endswith(".zip"):
-                  raise RuntimeError("File harus berformat ZIP.")
+              for item in recent:
+                  print(
+                      f"ID={item.id} | "
+                      f"Sender={item.sender_id} | "
+                      f"Document={item.document is not None} | "
+                      f"Text={(item.message or '')[:100]}"
+                  )
 
-              if not 0 < msg.file.size <= 500 * 1024 * 1024:
-                  raise RuntimeError("Ukuran ZIP tidak valid.")
-
-              msg.download_media(file="lemo-film.zip")
-
-              if not os.path.isfile("lemo-film.zip"):
-                  raise RuntimeError("ZIP gagal diunduh.")
-
-              if os.path.getsize("lemo-film.zip") != msg.file.size:
-                  raise RuntimeError("Ukuran hasil unduhan tidak sesuai.")
-
-              print("ZIP berhasil diunduh.")
-          PY
+              raise RuntimeError("Pesan target tidak ditemukan di riwayat bot.")
 
       - name: Prepare Film Project
         shell: bash
